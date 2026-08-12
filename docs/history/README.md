@@ -1,14 +1,22 @@
 # History
 
-OpenBSD's dhcpd is a fork of the ISC dhcpd. Since the ISC code goes back
-to 1995, I felt it was worth preserving not only the OpenBSD revision
-history, but also the ISC revision history and git tags.
+OpenBSD's dhcpd started in 2004 as a fork of the dhcpd server from the
+[ISC DHCP project][isc-dhcp]. Interestingly, OpenBSD forked the ISC code
+from a revision in 1999 instead of the early 2000s. The ISC DHCP project
+itself started in 1995. The freedhcpd repository retains the revision
+history of the original ISC code and the OpenBSD code.
+
+Since the ISC code goes back to 1995, I felt it was worth preserving not
+only the OpenBSD revision history, but also the ISC revision history and
+git tags.
 
 OpenBSD first added the forked dhcpd code to its codebase on April 13, 2004.
 However, the code that was committed appears to be a fork of the ISC code
 from February 14, 1999 (the base commit is an approximation, more on that
 in the next section). My understanding is that the ISC license changed
 shortly after that time.
+
+[isc-dhcp]: https://github.com/isc-projects/dhcp
 
 ## Finding the base commit
 
