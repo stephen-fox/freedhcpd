@@ -1,0 +1,328 @@
+#!/bin/sh
+
+# PROVIDE: dhcpdnet
+# REQUIRE: DAEMON
+# BEFORE:  LOGIN
+# KEYWORD: shutdown
+
+. /etc/rc.subr
+
+# Version: v0.0.1
+#
+# Description
+#
+# This is a rc.d script that enables dedicated dhcpd instances to be run
+# for each network interface instead of the traditional deployment model
+# where one dhcpd process handles DHCP for all networks. Network-specific
+# configuration files are stored in "/usr/local/etc/dhcpd/".
+#
+# Setup
+#
+# 1. Place this rc.d script in "/usr/local/etc/rc.d/" and run:
+#      service dhcpdnet enable
+#
+# 2. Create an entry in "/etc/rc.conf" called "dhcpdnet_ifaces" and add
+#    each network interface name to it in the form of a space-delimited
+#    or newline-delimited list.
+#
+#    For example:
+#      dhcpdnet_ifaces="igc0 guest ctf mgmt"
+#
+#    Or, with newlines:
+#      dhcpdnet_ifaces="
+#      igc0
+#      guest
+#      ctf
+#      mgmt
+#      "
+#
+# 3. Run: "mkdir /usr/local/etc/dhcpd"
+# 
+# 4. Create dhcpd.conf configuration files for each network in
+#    "/usr/local/etc/dhcpd/" named after each network. Based on
+#    the above example, that would be: "igc0.conf", "guest.conf",
+#    "ctf.conf", and "mgmt.conf"
+#
+# Usage
+#
+# Start all dhcpd instances:
+#   service dhcpdnet start
+#
+# Stop all dhcpd instances:
+#   service dhcpdnet stop
+#
+# Restart all dhcpd instances:
+#   service dhcpdnet restart
+#
+# Get status of all dhcpd instances:
+#   service dhcpdnet status
+#
+# Start a single instance (for the "ctf" network):
+#   service dhcpdnet start ctf
+#
+# Stop a single instance (for the "ctf" network):
+#   service dhcpdnet stop ctf
+#
+# Restart a single instance (for the "ctf" network):
+#   service dhcpdnet restart ctf
+#
+# Get status of a single dhcpd instance (for the "ctf" network):
+#   service dhcpdnet status ctf
+
+name="dhcpdnet"
+desc="DHCP daemon for network interfaces"
+rcvar="dhcpdnet_enable"
+
+load_rc_config $name
+
+: ${dhcpdnet_enable:="NO"}
+: ${dhcpdnet_ifaces:=""}
+
+_iface="${2}"
+_dhcpd_command="/usr/local/sbin/dhcpd"
+
+start_cmd="dhcpdnet_start"
+stop_cmd="dhcpdnet_stop"
+restart_cmd="dhcpdnet_restart"
+status_cmd="dhcpdnet_status"
+extra_commands="status"
+
+dhcpd_prestart_iface()
+{
+  local _if="$1"
+  local _config_file="/usr/local/etc/dhcpd/${_if}.conf"
+
+  if [ ! -f "${_config_file}" ]
+  then
+    err 1 "Configuration file ${_config_file} does not exist"
+    return 1
+  fi
+
+  # Check configuration file for errors.
+  ${_dhcpd_command} -n -v -c "${_config_file}" 2>&1 | head -10
+  if [ $? -ne 0 ]
+  then
+    err 1 "Configuration file ${_config_file} contains errors"
+    return 1
+  fi
+
+  return 0
+}
+
+dhcpd_start_iface()
+{
+  local _if="$1"
+  local _config_file="/usr/local/etc/dhcpd/${_if}.conf"
+  local _lease_file="/var/db/dhcpd-${_if}.leases"
+  local _pidfile="/var/run/dhcpd.${_if}.pid"
+
+  # Check if already running
+  if [ -f "${_pidfile}" ]
+  then
+    local _pid=$(cat "${_pidfile}")
+
+    if /bin/ps -p "${_pid}" > /dev/null 2>&1
+    then
+      echo "dhcpd already running for interface ${_if} (pid ${_pid})"
+      return 0
+    fi
+  fi
+
+  echo "Starting dhcpd for interface ${_if}."
+
+  dhcpd_prestart_iface "${_if}" || return 1
+
+  "${_dhcpd_command}" -c "${_config_file}" -l "${_lease_file}" "${_if}"
+  local _status=$?
+
+  if [ ${_status} -ne 0 ]
+  then
+    err 1 "dhcpd failed to start for interface ${_if}"
+    return 1
+  fi
+
+  local _pid="$(/bin/pgrep -fx "${_dhcpd_command} -c ${_config_file} -l ${_lease_file} ${_if}")"
+
+  if [ -n "${_pid}" ]
+  then
+    echo "${_pid}" > "${_pidfile}"
+    /usr/sbin/chown root:wheel "${_pidfile}"
+    /bin/chmod 0644 "${_pidfile}"
+
+    echo "dhcpd started for interface ${_if} (pid ${_pid})"
+  else
+    warn "dhcpd started for ${_if} but could not determine pid"
+  fi
+
+  return 0
+}
+
+dhcpd_stop_iface()
+{
+  local _if="$1"
+  local _pidfile="/var/run/dhcpd.${_if}.pid"
+
+  if [ ! -f "${_pidfile}" ]
+  then
+    echo "dhcpd not running for interface ${_if} (no pidfile)"
+    return 0
+  fi
+
+  local _pid=$(cat "${_pidfile}")
+
+  if ! /bin/ps -p "${_pid}" > /dev/null 2>&1
+  then
+    echo "dhcpd not running for interface ${_if} (stale pidfile)"
+    rm "${_pidfile}"
+    return 0
+  fi
+
+  echo "Stopping dhcpd for interface ${_if} (pid ${_pid})."
+  /bin/kill "${_pid}"
+
+  # Wait for process to terminate
+  local _timeout=10
+  while [ ${_timeout} -gt 0 ]; do
+    if ! /bin/ps -p "${_pid}" > /dev/null 2>&1
+    then
+      break
+    fi
+
+    sleep 1
+    _timeout=$((_timeout - 1))
+  done
+
+  if /bin/ps -p "${_pid}" > /dev/null 2>&1
+  then
+    warn "dhcpd for ${_if} did not stop, sending SIGKILL"
+    /bin/kill -9 "${_pid}"
+    sleep 1
+  fi
+
+  rm "${_pidfile}"
+  echo "dhcpd stopped for interface ${_if}"
+  return 0
+}
+
+dhcpd_status_iface()
+{
+  local _if="$1"
+  local _pidfile="/var/run/dhcpd.${_if}.pid"
+
+  if [ ! -f "${_pidfile}" ]
+  then
+    echo "dhcpd is not running for interface ${_if}"
+    return 1
+  fi
+
+  local _pid=$(cat "${_pidfile}")
+
+  if /bin/ps -p "${_pid}" > /dev/null 2>&1
+  then
+    echo "dhcpd is running for interface ${_if} (pid ${_pid})"
+    return 0
+  else
+    echo "dhcpd is not running for interface ${_if} (stale pidfile)"
+    return 1
+  fi
+}
+
+dhcpdnet_start()
+{
+  local _if
+
+  if [ -n "${_iface}" ]
+  then
+    # Start specific interface
+    dhcpd_start_iface "${_iface}"
+  else
+    # Start all interfaces in dhcpdnet_ifaces
+    if [ -z "${dhcpdnet_ifaces}" ]
+    then
+      warn "dhcpdnet_ifaces is not set, no interfaces to start"
+      return 1
+    fi
+
+    for _if in ${dhcpdnet_ifaces}; do
+      dhcpd_start_iface "${_if}"
+    done
+  fi
+}
+
+dhcpdnet_stop()
+{
+  local _if
+
+  if [ -n "${_iface}" ]
+  then
+    # Stop specific interface
+    dhcpd_stop_iface "${_iface}"
+  else
+    # Stop all interfaces in dhcpdnet_ifaces
+    if [ -z "${dhcpdnet_ifaces}" ]
+    then
+
+      # Try to stop any running dhcpd instances
+      for _pidfile in /var/run/dhcpd.*.pid; do
+        if [ -f "${_pidfile}" ]
+        then
+          _if=$(basename "${_pidfile}" .pid | sed 's/^dhcpd\.//')
+          dhcpd_stop_iface "${_if}"
+        fi
+      done
+
+    else
+
+      for _if in ${dhcpdnet_ifaces}; do
+        dhcpd_stop_iface "${_if}"
+      done
+
+    fi
+  fi
+}
+
+dhcpdnet_restart()
+{
+  dhcpdnet_stop
+  dhcpdnet_start
+}
+
+dhcpdnet_status()
+{
+  local _if
+  local _status=0
+
+  if [ -n "${_iface}" ]
+  then
+    # Status for specific interface
+    dhcpd_status_iface "${_iface}"
+    _status=$?
+  else
+    # Status for all interfaces
+    if [ -z "${dhcpdnet_ifaces}" ]
+    then
+
+      # Check all pidfiles
+      for _pidfile in /var/run/dhcpd.*.pid; do
+        if [ -f "${_pidfile}" ]
+        then
+          _if=$(basename "${_pidfile}" .pid | sed 's/^dhcpd\.//')
+          dhcpd_status_iface "${_if}"
+          [ $? -ne 0 ] && _status=1
+        fi
+      done
+
+    else
+
+      for _if in ${dhcpdnet_ifaces}; do
+        dhcpd_status_iface "${_if}"
+        [ $? -ne 0 ] && _status=1
+      done
+
+    fi
+  fi
+
+  return ${_status}
+}
+
+run_rc_command "$1"

@@ -1,4 +1,10 @@
-# capsicum
+# TODO
+
+## Deployment
+
+- Add OpenBSD-like rc.d script for single daemon deployents
+
+## capsicum
 
 - Investigate reducing /dev/null capabilities, currently seems to
   allow everything

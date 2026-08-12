@@ -16,6 +16,7 @@ make it work properly on FreeBSD.
   dhcpd security model and freedhcpd's changes
 - [Development documentation](docs/development/README.md) - Developer
   resources, including building and testing instructions
+- [Deployment](docs/deployment/README.md) - How to deploy freedhcpd
 - [History](docs/history/README.md) - Notes about preserving the revision
   history of ISC dhcpd and OpenBSD dhcpd
 
