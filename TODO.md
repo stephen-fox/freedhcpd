@@ -12,4 +12,5 @@
   to allow everything
 - Fix sending of ICMP packets (may not be broken, may have been
   firewall policy stuff)
+  - `icmp_echorequest 192.168.1.2: Not permitted in capability mode`
 - Fix synchronization using multicast
