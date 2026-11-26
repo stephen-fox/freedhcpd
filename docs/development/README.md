@@ -39,3 +39,79 @@ Execute the following scripts in different shells:
 - `server0.sh` (to create a dhcpd instance)
 
 w00t :)
+
+## Syncing upstream
+
+0. Install `git-filter-repo` package
+
+1. Setup OpenBSD repository (can skip if a copy is present and its
+   `master` branch is up to date):
+
+```sh
+cd ~/src
+
+git clone https://github.com/openbsd/src openbsd-src
+```
+
+2. Extract dhcpd revision history:
+
+```sh
+cp -r openbsd-src openbsd-dhcpd
+
+cd ~/src/openbsd-dhcpd
+
+git filter-repo --path usr.sbin/dhcpd
+```
+
+3. Identify commits to sync and create git patches:
+
+```sh
+git format-patch START_HASH^..END_HASH -o patches
+```
+
+4. Ensure the patches apply to the upstream branch and apply them:
+
+```sh
+cd ~/src/freedhcpd
+
+git checkout upstream
+
+git checkout -b upstream-tmp
+
+git am --3way ~/src/openbsd-dhcpd/patches/*
+
+git checkout upstream
+
+git merge --ff-only upstream-tmp
+
+git branch -D upstream-tmp
+```
+
+5. Ensure the patches apply to the main branch, test the changes,
+   and merge them:
+
+```sh
+git checkout main
+
+git checkout main-tmp
+
+git am --3way ~/src/openbsd-dhcpd/patches/*
+
+# Test the build with the test scripts.
+
+git checkout main
+
+git merge --ff-only main-tmp
+
+git branch -D main-tmp
+```
+
+#### Other ways to merge upstream branch into main
+
+```sh
+git cherry-pick <start-hash>^..<end-hash>
+
+# Note, the above works - but you also need to find the commit hashes.
+# I am not sure that is any better than just applying the patch files
+# a second time.
+```
