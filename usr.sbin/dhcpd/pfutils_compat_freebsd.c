@@ -268,4 +268,4 @@ pf_kill_state(int fd, struct in_addr ip)
 		log_warn("DIOCKILLSTATESNV failed (dst)");
 }
 
-#endif /* __FreeBSD_version < 1500000 */
+#endif
